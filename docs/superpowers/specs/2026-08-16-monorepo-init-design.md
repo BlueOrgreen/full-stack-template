@@ -117,7 +117,7 @@ full-stack-ai/
 
 ### 4.5 @fsai/docs（文档站）
 
-- Rspress（根级 `docs/` workspace 包，参考项目做法；`rspress@^2` 当前稳定版），`docDir: doc`
+- Rspress（根级 `docs/` workspace 包，参考项目做法；`rspress@^1.47` 当前稳定版，npm 上无 2.x），`docDir: doc`
 - 站点语言中文，含搜索（Rspress 内置）
 - 内容组织（借鉴参考项目 docs 体系）：
 
