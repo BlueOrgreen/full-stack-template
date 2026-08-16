@@ -4,15 +4,15 @@
 
 **Goal:** 按设计文档搭建可一键启动（`pnpm dev`）的全栈 monorepo：四包 + docs + Docker 部署 + Trellis 全平台接入，含 JWT 鉴权。
 
-**Architecture:** pnpm workspace（`packages/*` + `docs`），共享类型包 `@fsai/shared-types` 作为三端契约 SSOT；后端单体 NestJS（TypeORM + PostgreSQL），前端双应用（Rsbuild 管理后台 / Next.js C 端），Rspress 文档站；Trellis 最后接入（需 workspace 先就位）。
+**Architecture:** pnpm workspace（`packages/*` + `docs`），共享类型包 `@fsai/shared-types` 作为三端契约 SSOT；后端单体 NestJS（TypeORM + MySQL），前端双应用（Rsbuild 管理后台 / Next.js C 端），Rspress 文档站；Trellis 最后接入（需 workspace 先就位）。
 
-**Tech Stack:** Node 22.22.3 / pnpm 10.34.4 / NestJS 10 / TypeORM 0.3 / PostgreSQL 16 / React 18（fe-admin, Rsbuild 2）/ Next.js 15 + React 19 + Tailwind 4（fe-c）/ Rspress 1.47 / ultracite 7（biome）/ Jest + Vitest 4
+**Tech Stack:** Node 22.22.3 / pnpm 10.34.4 / NestJS 10 / TypeORM 0.3 / MySQL 8（mysql2 驱动）/ React 18（fe-admin, Rsbuild 2）/ Next.js 15 + React 19 + Tailwind 4（fe-c）/ Rspress 1.47 / ultracite 7（biome）/ Jest + Vitest 4
 
 **Spec:** `docs/superpowers/specs/2026-08-16-monorepo-init-design.md`
 
 ## Global Constraints
 
-- 端口：service-app **8101**、fe-admin **10001**、fe-c **3000**、docs **10002**、PostgreSQL **5452**、Redis **6392**（不得使用其他端口）
+- 端口：service-app **8101**、fe-admin **10001**、fe-c **3000**、docs **10002**、MySQL **5452**（容器 fsai-mysql）、Redis **6392**（不得使用其他端口）
 - npm scope：`@fsai`；workspace 引用一律 `workspace:*`
 - API 全局前缀 `/api`；统一响应 `Result<T> = { code, message, data }`，成功 `code: 0`
 - 鉴权：JWT `{ sub, email, role }`，`@Public()` 公开接口仅 `/api/health` 与 `/api/auth/login`；bcryptjs（纯 JS，免 alpine 原生编译，API 与 bcrypt 相同）
@@ -391,28 +391,36 @@ git commit -m "feat(shared-types): 契约类型包（Result/Login/UserRole/分�
 - Create: `env/docker-compose.infra.yml`、`env/.env-backend.js`、`env/.env-backend.js.example`
 
 **Interfaces:**
-- Produces: `pnpm docker:up` 起的 postgres(5452, user=fsai, db=fsai) + redis(6392)；env-cmd 环境名 `DEV` / `TEST` / `PROD`，变量名见 Global Constraints
+- Produces: `pnpm docker:up` 起的 mysql(5452, user=fsai, db=fsai, utf8mb4) + redis(6392)；env-cmd 环境名 `DEV` / `TEST` / `PROD`，变量名见 Global Constraints
 
 - [ ] **Step 1: 写 `env/docker-compose.infra.yml`**
 
 ```yaml
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: fsai-postgres
+  mysql:
+    image: mysql:8
+    container_name: fsai-mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
     environment:
-      POSTGRES_USER: fsai
-      POSTGRES_PASSWORD: fsai_dev_password
-      POSTGRES_DB: fsai
+      MYSQL_ROOT_PASSWORD: fsai_dev_root_password
+      MYSQL_USER: fsai
+      MYSQL_PASSWORD: fsai_dev_password
+      MYSQL_DATABASE: fsai
     ports:
-      - '5452:5432'
+      - '5452:3306'
     volumes:
-      - fsai-pg-data:/var/lib/postgresql/data
+      - fsai-mysql-data:/var/lib/mysql
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U fsai -d fsai']
+      test:
+        [
+          'CMD-SHELL',
+          'mysqladmin ping -h 127.0.0.1 -ufsai -pfsai_dev_password --silent',
+        ]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
 
   redis:
     image: redis:7-alpine
@@ -423,9 +431,11 @@ services:
       - fsai-redis-data:/data
 
 volumes:
-  fsai-pg-data:
+  fsai-mysql-data:
   fsai-redis-data:
 ```
+
+注意：MySQL 首次初始化数据目录较慢（约 20-30s），healthcheck retries 给到 20；`docker ps` 看到 `(healthy)` 前不要执行后续验证。
 
 - [ ] **Step 2: 写 `env/.env-backend.js`（dev 默认值，git 忽略 .env 但此文件入库——仅本地开发密码，生产值由 compose 注入）**
 
@@ -457,8 +467,8 @@ module.exports = {
   },
   PROD: {
     PORT: '8101',
-    DB_HOST: 'postgres',
-    DB_PORT: '5432',
+    DB_HOST: 'mysql',
+    DB_PORT: '3306',
     DB_USERNAME: 'fsai',
     DB_PASSWORD: 'change-me-in-compose',
     DB_DATABASE: 'fsai',
@@ -472,17 +482,17 @@ module.exports = {
 
 - [ ] **Step 3: 启动基础设施并验证**
 
-Run: `pnpm docker:up && sleep 8 && docker ps --format '{{.Names}} {{.Status}}'`
-Expected: `fsai-postgres ... (healthy)` 与 `fsai-redis ... Up`
+Run: `pnpm docker:up && sleep 20 && docker ps --format '{{.Names}} {{.Status}}'`
+Expected: `fsai-mysql ... (healthy)` 与 `fsai-redis ... Up`（MySQL 未 healthy 就再等 20s 重查）
 
-Run: `docker exec fsai-postgres pg_isready -U fsai -d fsai`
-Expected: `accepting connections`
+Run: `docker exec fsai-mysql mysqladmin ping -h 127.0.0.1 -ufsai -pfsai_dev_password --silent`
+Expected: `mysqld is alive`（退出码 0）
 
 - [ ] **Step 4: Commit**
 
 ```bash
 git add env/
-git commit -m "chore: 本地基础设施（postgres:5452 + redis:6392）与多环境变量"
+git commit -m "chore: 本地基础设施（mysql:5452 + redis:6392）与多环境变量"
 ```
 
 ---
@@ -539,7 +549,7 @@ git commit -m "chore: 本地基础设施（postgres:5452 + redis:6392）与多�
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.2",
     "env-cmd": "^11.0.0",
-    "pg": "^8.23.0",
+    "mysql2": "^3.22.0",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.8.1",
     "typeorm": "^0.3.28"
@@ -700,7 +710,8 @@ import type { TypeOrmModuleOptions } from '@nestjs/typeorm'
 export class TypeOrmConfigFactory {
   create(config: ConfigService): TypeOrmModuleOptions {
     return {
-      type: 'postgres',
+      type: 'mysql',
+      charset: 'utf8mb4_unicode_ci',
       host: config.get<string>('DB_HOST', 'localhost'),
       port: config.get<number>('DB_PORT', 5452),
       username: config.get<string>('DB_USERNAME', 'fsai'),
@@ -854,7 +865,8 @@ import 'reflect-metadata'
 import { DataSource } from 'typeorm'
 
 export default new DataSource({
-  type: 'postgres',
+  type: 'mysql',
+  charset: 'utf8mb4_unicode_ci',
   host: process.env.DB_HOST ?? 'localhost',
   port: Number(process.env.DB_PORT ?? 5452),
   username: process.env.DB_USERNAME ?? 'fsai',
@@ -866,7 +878,7 @@ export default new DataSource({
 })
 ```
 
-- [ ] **Step 12: 测试 + 启动验证（需要 Task 3 的 postgres 已 up）**
+- [ ] **Step 12: 测试 + 启动验证（需要 Task 3 的 mysql 已 up）**
 
 Run: `pnpm test`
 Expected: TransformInterceptor 测试 PASS
@@ -986,26 +998,24 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
 export class CreateUsers1755300000001 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
-      CREATE TYPE "public"."users_role_enum" AS ENUM('user', 'admin')
-    `)
-    await queryRunner.query(`
-      CREATE TABLE "users" (
-        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        "name" varchar(100) NOT NULL,
-        "email" varchar(200) NOT NULL UNIQUE,
-        "password_hash" varchar(100) NOT NULL,
-        "role" "public"."users_role_enum" NOT NULL DEFAULT 'user',
-        "created_at" TIMESTAMP NOT NULL DEFAULT now()
-      )
+      CREATE TABLE \`users\` (
+        \`id\` char(36) NOT NULL PRIMARY KEY,
+        \`name\` varchar(100) NOT NULL,
+        \`email\` varchar(200) NOT NULL UNIQUE,
+        \`password_hash\` varchar(100) NOT NULL,
+        \`role\` enum('user', 'admin') NOT NULL DEFAULT 'user',
+        \`created_at\` timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `)
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`DROP TABLE "users"`)
-    await queryRunner.query(`DROP TYPE "public"."users_role_enum"`)
+    await queryRunner.query('DROP TABLE \`users\`')
   }
 }
 ```
+
+说明：MySQL 无 `gen_random_uuid()` 与独立 enum 类型——`id` 用 `char(36)`（uuid 由 TypeORM 应用层生成后写入），`role` 用内联 `enum(...)` 列，`created_at` 用 `timestamp(6)` + `CURRENT_TIMESTAMP(6)`（与 `@CreateDateColumn` 在 MySQL 上的映射一致）。
 
 - [ ] **Step 4: 写 `src/scripts/seed-admin.ts`（幂等）**
 
@@ -1060,7 +1070,7 @@ Expected: `CreateUsers1755300000001 executed`
 Run: `pnpm seed:admin`
 Expected: `admin 已创建: admin@fsai.dev`
 
-Run: `docker exec fsai-postgres psql -U fsai -d fsai -c "SELECT email, role FROM users;"`
+Run: `docker exec fsai-mysql mysql -ufsai -pfsai_dev_password fsai -e "SELECT email, role FROM users;"`
 Expected: 一行 `admin@fsai.dev | admin`
 
 Run: `pnpm seed:admin`（再次执行）
@@ -2368,10 +2378,11 @@ git commit -m "feat(fe-c): Next15+Tailwind4+shadcn 风格组件，SSR 健康状�
 ### Task 9: docs（Rspress 文档站）
 
 **Files:**
-- Create: `docs/package.json`、`docs/rspress.config.ts`、`docs/tsconfig.json`
-- Create: `docs/doc/index.md`、`docs/doc/guide/quick-start.md`、`docs/doc/guide/structure.md`、`docs/doc/guide/conventions.md`
-- Create: `docs/doc/architecture/overview.md`、`docs/doc/architecture/ports.md`
-- Create: `docs/doc/implementation/index.md`
+- 保留（已提前创建）：`docs/package.json`、`docs/rspress.config.ts`、`docs/tsconfig.json`、`docs/index.md`、`docs/.gitignore`（root 为 `docs/` 本身，`superpowers/` 过程文档一并纳入站点）
+- 保留（已提前创建）：`docs/architecture/nestjs-vs-express.md`（技术选型：NestJS vs Express）
+- Create: `docs/guide/quick-start.md`、`docs/guide/structure.md`、`docs/guide/conventions.md`
+- Create: `docs/architecture/overview.md`、`docs/architecture/ports.md`
+- Create: `docs/implementation/index.md`
 
 **Interfaces:**
 - Produces: `pnpm dev:docs` → `http://localhost:10002`；`pnpm --filter @fsai/docs build` → `doc-dist/`
@@ -2406,7 +2417,7 @@ git commit -m "feat(fe-c): Next15+Tailwind4+shadcn 风格组件，SSR 健康状�
 import { defineConfig } from 'rspress/config'
 
 export default defineConfig({
-  root: 'doc',
+  root: '.',
   lang: 'zh',
   title: 'full-stack-ai',
   description: '全栈模板文档',
@@ -2416,6 +2427,8 @@ export default defineConfig({
       { text: '指南', link: '/guide/quick-start' },
       { text: '架构', link: '/architecture/overview' },
       { text: '实现记录', link: '/implementation/' },
+      { text: '设计文档', link: '/superpowers/specs/2026-08-16-monorepo-init-design' },
+      { text: '实施计划', link: '/superpowers/plans/2026-08-16-monorepo-init' },
     ],
     sidebar: {
       '/guide/': [
@@ -2434,11 +2447,26 @@ export default defineConfig({
           items: [
             { text: '整体架构', link: '/architecture/overview' },
             { text: '端口分配', link: '/architecture/ports' },
+            { text: '技术选型：NestJS vs Express', link: '/architecture/nestjs-vs-express' },
           ],
         },
       ],
       '/implementation/': [
         { text: '实现记录', items: [{ text: '索引', link: '/implementation/' }] },
+      ],
+      '/superpowers/': [
+        {
+          text: '设计文档',
+          items: [
+            { text: 'Monorepo 初始化设计', link: '/superpowers/specs/2026-08-16-monorepo-init-design' },
+          ],
+        },
+        {
+          text: '实施计划',
+          items: [
+            { text: 'Monorepo 初始化实施计划', link: '/superpowers/plans/2026-08-16-monorepo-init' },
+          ],
+        },
       ],
     },
   },
@@ -2461,7 +2489,7 @@ export default defineConfig({
 
 - [ ] **Step 4: 写文档内容（每页简洁完整）**
 
-`docs/doc/index.md`：
+`docs/index.md`（已提前创建简版导航页，届时合并为下方内容）：
 
 ```markdown
 # full-stack-ai
@@ -2472,7 +2500,7 @@ export default defineConfig({
 
 \`\`\`bash
 pnpm install
-pnpm docker:up   # postgres:5452 + redis:6392
+pnpm docker:up   # mysql:5452 + redis:6392
 pnpm migration:run --filter @fsai/service-app
 pnpm dev         # mprocs 一键起 service-app / fe-admin / fe-c
 \`\`\`
@@ -2480,17 +2508,19 @@ pnpm dev         # mprocs 一键起 service-app / fe-admin / fe-c
 进入 [快速开始](/guide/quick-start) 了解全部命令。
 ```
 
-`docs/doc/guide/quick-start.md`：写常用命令表（`pnpm dev`、`pnpm dev:docs`、`pnpm docker:up/down`、`pnpm lint/format/typecheck/test/build`、`pnpm --filter @fsai/service-app migration:run|seed:admin`），并给出种子账号 `admin@fsai.dev / admin123456` 与三个访问入口（10001 / 3000 / 10002）。
+`docs/guide/quick-start.md`：写常用命令表（`pnpm dev`、`pnpm dev:docs`、`pnpm docker:up/down`、`pnpm lint/format/typecheck/test/build`、`pnpm --filter @fsai/service-app migration:run|seed:admin`），并给出种子账号 `admin@fsai.dev / admin123456` 与三个访问入口（10001 / 3000 / 10002）。
 
-`docs/doc/guide/structure.md`：给出与仓库一致的目录树（packages/shared-types、service-app、fe-admin、fe-c、docs、env），逐包一句话职责。
+`docs/guide/structure.md`：给出与仓库一致的目录树（packages/shared-types、service-app、fe-admin、fe-c、docs、env），逐包一句话职责。
 
-`docs/doc/guide/conventions.md`：三条核心约定——统一响应 `Result<T>`（code 0 成功）；新增接口先在 `@fsai/shared-types` 定义契约；commit 前 `pnpm lint && pnpm typecheck`。
+`docs/guide/conventions.md`：三条核心约定——统一响应 `Result<T>`（code 0 成功）；新增接口先在 `@fsai/shared-types` 定义契约；commit 前 `pnpm lint && pnpm typecheck`。
 
-`docs/doc/architecture/overview.md`：描述数据流 fe-admin(proxy)/fe-c(直连) → service-app:8101/api → PostgreSQL，及鉴权链路（JWT → @Public/@Roles）。
+`docs/architecture/overview.md`：描述数据流 fe-admin(proxy)/fe-c(直连) → service-app:8101/api → MySQL，及鉴权链路（JWT → @Public/@Roles）。
 
-`docs/doc/architecture/ports.md`：端口表（同 Global Constraints 六项）。
+`docs/architecture/ports.md`：端口表（同 Global Constraints 六项）。
 
-`docs/doc/implementation/index.md`：说明此目录沉淀 Trellis 任务实现文档（L3 四件套放这里，链接到 `.trellis/tasks/`）。
+`docs/architecture/nestjs-vs-express.md`：已提前创建（2026-08-16 选型评审，含逐项对比、评分、项目适配映射、风险对策），直接保留，验证侧边栏「技术选型：NestJS vs Express」可达。
+
+`docs/implementation/index.md`：说明此目录沉淀 Trellis 任务实现文档（L3 四件套放这里，链接到 `.trellis/tasks/`）。
 
 - [ ] **Step 5: 验证**
 
@@ -2541,7 +2571,7 @@ Run: `pnpm lint && pnpm typecheck && pnpm test`
 Expected: 全绿（typecheck 前置 shared-types 已由 test/install 依赖的 build 产出——若报找不到 dist，先 `pnpm build:shared` 再 typecheck，并在 DoD 复验）
 
 Run: `pnpm docker:up`（如未启动）
-Expected: postgres healthy
+Expected: mysql healthy
 
 - [ ] **Step 3: 一键启动联调**
 
@@ -2572,7 +2602,7 @@ git commit -m "chore: mprocs 一键启动三应用"
 
 **Interfaces:**
 - Consumes: Task 1-10 全部构建产物
-- Produces: `docker compose -f docker-compose.prod.yml up --build` 全栈（postgres/redis/service-app/fe-admin/fe-c/docs）
+- Produces: `docker compose -f docker-compose.prod.yml up --build` 全栈（mysql/redis/service-app/fe-admin/fe-c/docs）
 
 - [ ] **Step 1: 写 `packages/service-app/Dockerfile`（构建上下文 = 仓库根）**
 
@@ -2688,19 +2718,21 @@ EXPOSE 80
 
 ```yaml
 services:
-  postgres:
-    image: postgres:16-alpine
+  mysql:
+    image: mysql:8
+    command: ['--character-set-server=utf8mb4', '--collation-server=utf8mb4_unicode_ci']
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-fsai}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env.prod 设置}
-      POSTGRES_DB: ${POSTGRES_DB:-fsai}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env.prod 设置}
+      MYSQL_USER: ${MYSQL_USER:-fsai}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env.prod 设置}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-fsai}
     volumes:
-      - fsai-prod-pg:/var/lib/postgresql/data
+      - fsai-prod-mysql:/var/lib/mysql
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U fsai']
+      test: ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 --silent']
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
 
   redis:
     image: redis:7-alpine
@@ -2711,17 +2743,17 @@ services:
       dockerfile: packages/service-app/Dockerfile
     environment:
       PORT: '8101'
-      DB_HOST: postgres
-      DB_PORT: '5432'
-      DB_USERNAME: ${POSTGRES_USER:-fsai}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
-      DB_DATABASE: ${POSTGRES_DB:-fsai}
+      DB_HOST: mysql
+      DB_PORT: '3306'
+      DB_USERNAME: ${MYSQL_USER:-fsai}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      DB_DATABASE: ${MYSQL_DATABASE:-fsai}
       JWT_SECRET: ${JWT_SECRET:?请在 .env.prod 设置}
       JWT_EXPIRES_IN: 2h
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@fsai.dev}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请在 .env.prod 设置}
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
     ports:
       - '8101:8101'
@@ -2752,15 +2784,16 @@ services:
       - '10002:80'
 
 volumes:
-  fsai-prod-pg:
+  fsai-prod-mysql:
 ```
 
 `env/.env.prod.example`：
 
 ```
-POSTGRES_USER=fsai
-POSTGRES_PASSWORD=<强密码>
-POSTGRES_DB=fsai
+MYSQL_ROOT_PASSWORD=<强密码>
+MYSQL_USER=fsai
+MYSQL_PASSWORD=<强密码>
+MYSQL_DATABASE=fsai
 JWT_SECRET=<随机长串>
 ADMIN_EMAIL=admin@fsai.dev
 ADMIN_PASSWORD=<强密码>
@@ -2884,12 +2917,12 @@ default_package: service-app
 full-stack-ai 全栈模板 monorepo：
 
 - `packages/shared-types` — 三端共享契约类型（改接口先改这里）
-- `packages/service-app` — NestJS 10 + TypeORM(PostgreSQL)，JWT 鉴权，:8101
+- `packages/service-app` — NestJS 10 + TypeORM(MySQL)，JWT 鉴权，:8101
 - `packages/fe-admin` — Rsbuild + React 18 + antd 6 管理后台，:10001
 - `packages/fe-c` — Next.js 15 + shadcn/ui C 端，:3000
 - `docs` — Rspress 文档站，:10002
 
-常用命令：`pnpm dev`（mprocs 一键起）、`pnpm docker:up`（postgres:5452/redis:6392）、
+常用命令：`pnpm dev`（mprocs 一键起）、`pnpm docker:up`（mysql:5452/redis:6392）、
 `pnpm lint / typecheck / test`、`pnpm --filter @fsai/service-app migration:run | seed:admin`。
 种子账号（dev）：admin@fsai.dev / admin123456。
 ```

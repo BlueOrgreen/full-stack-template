@@ -22,13 +22,13 @@
 |---|---|---|
 | 项目定位 | 通用全栈模板 | 不含业务代码 |
 | 结构 | `packages/*` 多服务（模仿参考项目） | 覆盖最初的 front/backend 两目录方案 |
-| 后端 ORM | **TypeORM**（非 Prisma） | PostgreSQL 16 |
+| 后端 ORM | **TypeORM**（非 Prisma） | **MySQL 8**（mysql2 驱动，与 my-firstnest 同源） |
 | 鉴权 | JWT（Passport）+ RBAC，参考 `my-firstnest` | bcrypt 真实密码校验、`@Public`/`@Roles`、登录限流 |
 | 管理后台 | **Rsbuild** + React 18 + antd 6 + zustand + react-query | 构建工具用 Rsbuild（与 docs 的 Rspress 同族） |
 | C 端 | Next.js 15 + React 19 + Tailwind + **shadcn/ui** | App Router |
 | 文档站 | **Rspress** | 组织方式参考参考项目 docs 体系 |
 | npm scope | `@fsai` | @fsai/shared-types 等 |
-| 部署 | Docker（docker-compose） | postgres + redis + 4 个应用 |
+| 部署 | Docker（docker-compose） | mysql + redis + 4 个应用 |
 | Trellis 平台 | Claude Code + Cursor + Codex | CLI 已全局安装（0.5.7） |
 | 沟通语言 | 中文 | 写入 AGENTS.md |
 
@@ -44,7 +44,7 @@ full-stack-ai/
 ├── mprocs.yaml                 # 一键起 service-app + fe-admin + fe-c
 ├── mise.toml / .node-version / .npmrc
 ├── env/
-│   ├── docker-compose.infra.yml   # postgres:16(:5452) + redis:7(:6392)
+│   ├── docker-compose.infra.yml   # mysql:8(:5452) + redis:7(:6392)
 │   └── .env-backend.js            # env-cmd 多环境（DEV/TEST/PROD）
 ├── docker-compose.prod.yml    # 一键部署全栈
 ├── AGENTS.md                   # TRELLIS 块 + 项目说明（CLAUDE.md 软链至此）
@@ -56,13 +56,13 @@ full-stack-ai/
     └── fe-c/               # 【C 端】Next.js 15 + shadcn/ui      :3000
 ```
 
-**数据流**：fe-admin（Rsbuild proxy `/api`）与 fe-c（直连）→ `service-app :8101/api/*` → PostgreSQL。三端共同引用 `@fsai/shared-types`。
+**数据流**：fe-admin（Rsbuild proxy `/api`）与 fe-c（直连）→ `service-app :8101/api/*` → MySQL。三端共同引用 `@fsai/shared-types`。
 
 ### 端口分配（避开参考项目占用的 5442-5444/6381-6383/8001-8004/9001-9003/10000）
 
 | 服务 | 端口 | 说明 |
 |---|---|---|
-| PostgreSQL | 5452 | docker infra |
+| MySQL | 5452 | docker infra |
 | Redis | 6392 | docker infra |
 | service-app | 8101 | NestJS API |
 | fe-admin | 10001 | Vite dev |
@@ -117,19 +117,19 @@ full-stack-ai/
 
 ### 4.5 @fsai/docs（文档站）
 
-- Rspress（根级 `docs/` workspace 包，参考项目做法；`rspress@^1.47` 当前稳定版，npm 上无 2.x），`docDir: doc`
+- Rspress（根级 `docs/` workspace 包，参考项目做法；`rspress@^1.47` 当前稳定版，npm 上无 2.x），站点根为 `docs/` 本身（同参考项目：配置与内容同级，`superpowers/` 过程文档可在站内查看）
 - 站点语言中文，含搜索（Rspress 内置）
 - 内容组织（借鉴参考项目 docs 体系）：
 
 ```
 docs/
 ├── package.json          # @fsai/docs
-├── rspress.config.ts     # 导航 + 侧边栏
-└── doc/
-    ├── index.md          # 首页
-    ├── guide/            # 快速开始、目录结构、开发规范、环境变量
-    ├── architecture/     # 整体架构、端口分配、技术选型
-    └── implementation/   # 任务实现文档（对接 Trellis 任务文档沉淀）
+├── rspress.config.ts     # 导航 + 侧边栏（root 为 docs/ 本身）
+├── index.md              # 首页
+├── guide/                # 快速开始、目录结构、开发规范、环境变量
+├── architecture/         # 整体架构、端口分配、技术选型
+├── implementation/       # 任务实现文档（对接 Trellis 任务文档沉淀）
+└── superpowers/          # 过程文档（specs 设计 / plans 计划），一并纳入站点
 ```
 
 ## 5. 工具链
@@ -147,13 +147,13 @@ docs/
 
 ## 6. Docker 部署
 
-- **基础设施**（本地开发）：`env/docker-compose.infra.yml` — postgres:16-alpine（:5452，带 healthcheck）、redis:7-alpine（:6392）、命名卷持久化
+- **基础设施**（本地开发）：`env/docker-compose.infra.yml` — mysql:8（:5452，utf8mb4，带 healthcheck）、redis:7-alpine（:6392）、命名卷持久化
 - **应用镜像**：
   - service-app：多阶段构建（build → node:22-alpine 运行 dist）
   - fe-admin：rsbuild build → nginx:alpine 托管静态文件，`/api` 反代 service-app
   - fe-c：`output: 'standalone'` → node:22-alpine
   - docs：rspress build → nginx:alpine
-- **一键部署**：`docker-compose.prod.yml` 起 postgres、redis、service-app、fe-admin、fe-c、docs（depends_on + healthcheck 保证启动顺序）
+- **一键部署**：`docker-compose.prod.yml` 起 mysql、redis、service-app、fe-admin、fe-c、docs（depends_on + healthcheck 保证启动顺序）
 
 ## 7. Trellis 接入流程
 
@@ -193,7 +193,7 @@ packages:
 ## 9. 验收标准（DoD）
 
 1. `pnpm install` 零错误；`pnpm lint`、`pnpm typecheck`、`pnpm test` 全绿
-2. `pnpm docker:up` 起 postgres/redis；`pnpm dev` 一键起 3 个应用
+2. `pnpm docker:up` 起 mysql/redis；`pnpm dev` 一键起 3 个应用
 3. fe-admin `/system/health` 页显示 API ✅ + DB ✅
 4. fe-c 首页 SSR 渲染出健康状态卡片
 5. `pnpm dev:docs` 打开 Rspress 文档站（:10002）
