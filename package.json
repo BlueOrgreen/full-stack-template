@@ -1,0 +1,35 @@
+{
+  "name": "@fsai/root",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=8"
+  },
+  "volta": {
+    "node": "22.22.3",
+    "pnpm": "10.34.4"
+  },
+  "scripts": {
+    "predev": "pnpm build:shared",
+    "dev": "LANG=zh_CN.UTF-8 mprocs -c mprocs.yaml",
+    "dev:docs": "pnpm --filter @fsai/docs dev",
+    "build:shared": "pnpm --filter @fsai/shared-types build",
+    "build": "pnpm -r build",
+    "lint": "ultracite check",
+    "format": "ultracite fix",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "docker:up": "docker compose -f env/docker-compose.infra.yml up -d",
+    "docker:down": "docker compose -f env/docker-compose.infra.yml stop",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.4.11",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.4.0",
+    "mprocs": "^0.9.6",
+    "typescript": "^5.9.0",
+    "ultracite": "7.10.5"
+  }
+}
