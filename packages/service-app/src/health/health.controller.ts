@@ -1,6 +1,5 @@
 import { Controller, Get } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-// biome-ignore lint/style/useImportType: emitDecoratorMetadata 需要值导入，NestJS DI 依赖 design:paramtypes
 import { HealthCheck, HealthCheckService, TypeOrmHealthIndicator } from '@nestjs/terminus'
 import { Public } from '../auth/jwt-auth.guard'
 

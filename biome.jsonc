@@ -1,6 +1,10 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.6/schema.json",
-  "extends": ["ultracite/biome/core"],
+  "extends": [
+    "ultracite/biome/core",
+    // NestJS：DI 依赖构造器参数属性、模块为装饰器驱动的静态类（与参考项目一致）
+    "ultracite/biome/nestjs"
+  ],
   "files": {
     "includes": [
       "**/*.{ts,tsx,js,mjs,cjs,json,jsonc}",
@@ -35,5 +39,38 @@
         "useSortedPackageJson": "off"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      // service-app（NestJS 后端，与参考项目同构）：
+      // 1. DI 依赖 emitDecoratorMetadata，构造器参数类型必须是值导入——关闭 useImportType
+      //    （import type 会抹除类型元数据，运行时解析依赖失败）
+      // 2. @Body/@Param/@Query/@InjectRepository 等参数装饰器需要显式开启解析
+      "includes": ["packages/service-app/**"],
+      "javascript": {
+        "parser": {
+          "unsafeParameterDecoratorsEnabled": true
+        }
+      },
+      "linter": {
+        "rules": {
+          "style": {
+            "useImportType": "off"
+          }
+        }
+      }
+    },
+    {
+      // 测试文件：describe/it/expect/jest 为测试运行时注入的全局变量，
+      // 无需显式导入，关闭 noUndeclaredVariables 避免误报。
+      "includes": ["**/*.spec.ts", "**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUndeclaredVariables": "off"
+          }
+        }
+      }
+    }
+  ]
 }
