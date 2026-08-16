@@ -1,0 +1,201 @@
+# full-stack-ai Monorepo 初始化设计
+
+- 日期：2026-08-16
+- 状态：待审阅
+- 参考：`/Users/heytea/Desktop/yunfan/lowcode-platform`（工具链与工程约定来源）
+
+## 1. 背景与目标
+
+搭建一个通用全栈模板项目 `full-stack-ai`（不含业务代码），采用 pnpm monorepo，模仿参考项目 `lowcode-platform` 的 `packages/*` 多服务结构与工程化体系，并接入 Trellis 工作流。
+
+**目标**：
+
+1. 一条命令拉起全部应用（`pnpm dev`），全链路（前端 → 后端 → 数据库）可验证打通
+2. 前后端契约以共享类型包为 SSOT，编译期保证一致
+3. 文档站（Rspress）网页可查
+4. Trellis 全平台接入（Claude Code / Cursor / Codex），workspace 包注册进任务系统
+5. Docker 一键部署全栈
+
+## 2. 已确认决策
+
+| 决策点 | 结论 | 备注 |
+|---|---|---|
+| 项目定位 | 通用全栈模板 | 不含业务代码 |
+| 结构 | `packages/*` 多服务（模仿参考项目） | 覆盖最初的 front/backend 两目录方案 |
+| 后端 ORM | **TypeORM**（非 Prisma） | PostgreSQL 16 |
+| 管理后台 | Vite + React 18 + antd 6 + zustand + react-query | 跟随参考项目 |
+| C 端 | Next.js 15 + React 19 + Tailwind + **shadcn/ui** | App Router |
+| 文档站 | **Rspress** | 组织方式参考参考项目 docs 体系 |
+| npm scope | `@fsai` | @fsai/shared-types 等 |
+| 部署 | Docker（docker-compose） | postgres + redis + 4 个应用 |
+| Trellis 平台 | Claude Code + Cursor + Codex | CLI 已全局安装（0.5.7） |
+| 沟通语言 | 中文 | 写入 AGENTS.md |
+
+## 3. 整体结构
+
+```
+full-stack-ai/
+├── package.json                # @fsai/root：workspace 脚本、husky
+├── pnpm-workspace.yaml         # packages: ["packages/*", "docs"]
+├── tsconfig.base.json          # 严格模式 + @fsai/* 路径别名
+├── biome.jsonc                 # ultracite（biome）lint/format 配置
+├── lint-staged.config.js
+├── mprocs.yaml                 # 一键起 service-app + fe-admin + fe-c
+├── mise.toml / .node-version / .npmrc
+├── env/
+│   ├── docker-compose.infra.yml   # postgres:16(:5452) + redis:7(:6392)
+│   └── .env-backend.js            # env-cmd 多环境（DEV/TEST/PROD）
+├── docker-compose.prod.yml    # 一键部署全栈
+├── AGENTS.md                   # TRELLIS 块 + 项目说明（CLAUDE.md 软链至此）
+├── docs/                       # 【文档站】Rspress（:10002）
+└── packages/
+    ├── shared-types/       # 【基础设施】共享 DTO/枚举/常量
+    ├── shared-be-common/   # 【基础设施】NestJS 公共模块
+    ├── service-app/        # 【后端】NestJS 10 + TypeORM        :8101
+    ├── fe-admin/           # 【管理后台】Vite + React 18 + antd  :10001
+    └── fe-c/               # 【C 端】Next.js 15 + shadcn/ui      :3000
+```
+
+**数据流**：fe-admin（vite proxy `/api`）与 fe-c（直连）→ `service-app :8101/api/*` → PostgreSQL。三端共同引用 `@fsai/shared-types`。
+
+### 端口分配（避开参考项目占用的 5442-5444/6381-6383/8001-8004/9001-9003/10000）
+
+| 服务 | 端口 | 说明 |
+|---|---|---|
+| PostgreSQL | 5452 | docker infra |
+| Redis | 6392 | docker infra |
+| service-app | 8101 | NestJS API |
+| fe-admin | 10001 | Vite dev |
+| fe-c | 3000 | Next dev |
+| docs | 10002 | Rspress dev |
+
+## 4. 各包设计
+
+### 4.1 @fsai/shared-types（基础设施-契约）
+
+- 纯 TypeScript 类型与常量：API 请求/响应 DTO、枚举、统一响应结构 `Result<T>`、分页类型
+- `tsc` 构建（d.ts + js），三端以 `workspace:*` 引用
+- 模板内容：`Result<T>`、`HealthResponse`、分页泛型 —— 恰好支撑各端演示页
+
+### 4.2 @fsai/shared-be-common（基础设施-后端公共）
+
+NestJS library（无 main.ts），供 service-app 引用：
+
+- `TypeOrmConfigFactory`：从环境变量构造 TypeORM 连接配置（PostgreSQL）
+- 全局 `HttpExceptionFilter`：把 Nest 异常映射为 `Result<T>`（code/message/data）
+- `TransformInterceptor`：成功响应统一包装为 `Result<T>`
+- ValidationPipe / Swagger 基础配置辅助函数
+
+### 4.3 @fsai/service-app（后端）
+
+- NestJS 10 + `@nestjs/config`（env-cmd 加载 `env/.env-backend.js`，DEV/TEST/PROD）
+- TypeORM：`synchronize: false`，migrations 放 `src/migrations/`，提供 `migration:generate` / `migration:run` / `migration:revert` 脚本
+- `@nestjs/swagger`：`/api/docs`
+- `@nestjs/terminus`：`/api/health`（含 `TypeOrmHealthIndicator` ping DB）
+- 全局前缀 `/api`；模块仅 AppModule + Health，不含业务模块
+
+### 4.4 @fsai/fe-admin（管理后台）
+
+- Vite + React 18 + TS + antd 6 + zustand + react-query + axios + react-router
+- vite proxy：`/api → http://localhost:8101`
+- antd Layout 骨架（侧边栏 + 顶栏）两个路由：`/` 工作台首页、`/system/health` 系统健康页（react-query 调 `/api/health`，展示 API 与 DB 状态）—— 验证全链路
+
+### 4.5 @fsai/fe-c（C 端）
+
+- Next.js 15 App Router + React 19 + Tailwind CSS + shadcn/ui（初始化 components.json + button/card 等基础组件）
+- 首页为服务端组件，服务端直调 `service-app /api/health` 渲染状态卡片 —— 验证 SSR 链路
+- 环境变量：`API_URL`（服务端）、`NEXT_PUBLIC_API_URL`（客户端）
+
+### 4.6 @fsai/docs（文档站）
+
+- Rspress（根级 `docs/` workspace 包，参考项目做法；`rspress@^2` 当前稳定版），`docDir: doc`
+- 站点语言中文，含搜索（Rspress 内置）
+- 内容组织（借鉴参考项目 docs 体系）：
+
+```
+docs/
+├── package.json          # @fsai/docs
+├── rspress.config.ts     # 导航 + 侧边栏
+└── doc/
+    ├── index.md          # 首页
+    ├── guide/            # 快速开始、目录结构、开发规范、环境变量
+    ├── architecture/     # 整体架构、端口分配、技术选型
+    └── implementation/   # 任务实现文档（对接 Trellis 任务文档沉淀）
+```
+
+## 5. 工具链
+
+| 项 | 方案 | 说明 |
+|---|---|---|
+| 包管理 | pnpm 10 / Node 22 | volta + .node-version + mise.toml 三处对齐 |
+| lint/format | ultracite（biome） | 与参考一致；root `pnpm lint` / `pnpm format` |
+| Git hooks | husky + lint-staged | pre-commit 对暂存文件 ultracite fix |
+| 进程管理 | mprocs | `pnpm dev` 同屏起 3 个应用 |
+| 多环境 | env-cmd + env/ | 后端三环境；前端用各自框架 env 机制 |
+| 测试 | Jest（service-app）/ Vitest（fe-admin、fe-c） | 每包至少 1 个冒烟测试证明管线可用 |
+
+根 package.json 主要脚本：`dev`、`dev:docs`、`build`、`lint`、`format`、`typecheck`、`test`、`docker:up` / `docker:down`、`prepare`（husky）。
+
+## 6. Docker 部署
+
+- **基础设施**（本地开发）：`env/docker-compose.infra.yml` — postgres:16-alpine（:5452，带 healthcheck）、redis:7-alpine（:6392）、命名卷持久化
+- **应用镜像**：
+  - service-app：多阶段构建（build → node:22-alpine 运行 dist）
+  - fe-admin：vite build → nginx:alpine 托管静态文件，`/api` 反代 service-app
+  - fe-c：`output: 'standalone'` → node:22-alpine
+  - docs：rspress build → nginx:alpine
+- **一键部署**：`docker-compose.prod.yml` 起 postgres、redis、service-app、fe-admin、fe-c、docs（depends_on + healthcheck 保证启动顺序）
+
+## 7. Trellis 接入流程
+
+顺序关键：**先建好 workspace 结构，再 trellis init**（init 自动探测 monorepo）。
+
+1. `git init`（husky 依赖 git）
+2. 搭建完整 monorepo 结构并 `pnpm install` 通过
+3. `trellis init --claude --cursor --codex -y --monorepo -u yunfan`
+4. 编辑 `.trellis/config.yaml` 注册 6 个包：
+
+```yaml
+packages:
+  shared-types:
+    path: packages/shared-types
+  shared-be-common:
+    path: packages/shared-be-common
+  service-app:
+    path: packages/service-app
+  fe-admin:
+    path: packages/fe-admin
+  fe-c:
+    path: packages/fe-c
+  docs:
+    path: docs
+    type: docs
+```
+
+5. AGENTS.md：保留 TRELLIS 托管块，块外追加「沟通原则（中文）」与项目简介；`ln -s AGENTS.md CLAUDE.md`
+6. 全部完成后 git commit（trellis init 产生的 `.trellis/.gitignore` 自行管理运行时文件）
+
+版本说明：全局 CLI 0.5.7，参考项目 0.5.9；初始化后可用 `trellis update` 升级。
+
+## 8. 错误处理约定
+
+- 后端：异常 → `HttpExceptionFilter` → `Result<T>{ code, message, data }`；业务成功 → `TransformInterceptor` 包装；HTTP 状态码保留语义（4xx/5xx）
+- 前端：axios 响应拦截器统一解包 `Result<T>`，非 0 code 走统一错误提示（antd message / shadcn toast）
+
+## 9. 验收标准（DoD）
+
+1. `pnpm install` 零错误；`pnpm lint`、`pnpm typecheck`、`pnpm test` 全绿
+2. `pnpm docker:up` 起 postgres/redis；`pnpm dev` 一键起 3 个应用
+3. fe-admin `/system/health` 页显示 API ✅ + DB ✅
+4. fe-c 首页 SSR 渲染出健康状态卡片
+5. `pnpm dev:docs` 打开 Rspress 文档站（:10002）
+6. `swagger /api/docs` 可访问
+7. `.trellis/` 存在且 config.yaml 注册 6 包；`.claude/ .cursor/ .codex/` 命令就位；CLAUDE.md 软链生效
+8. `docker compose -f docker-compose.prod.yml up --build` 全栈可起
+
+## 10. 明确不做（YAGNI）
+
+- 业务模块 / 鉴权（模板不含）
+- CI 流水线（后续按 GitLab CI 需求加）
+- fe-c 与 fe-admin 的共享 UI 包（两端 UI 体系不同，仅共享类型）
+- PM2（mprocs 足够，参考项目也是 PM2 可选、mprocs 兼容）
