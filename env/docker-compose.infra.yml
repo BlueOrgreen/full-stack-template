@@ -1,0 +1,37 @@
+services:
+  mysql:
+    image: mysql:8
+    container_name: fsai-mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: fsai_dev_root_password
+      MYSQL_USER: fsai
+      MYSQL_PASSWORD: fsai_dev_password
+      MYSQL_DATABASE: fsai
+    ports:
+      - '5452:3306'
+    volumes:
+      - fsai-mysql-data:/var/lib/mysql
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'mysqladmin ping -h 127.0.0.1 -ufsai -pfsai_dev_password --silent',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: fsai-redis
+    ports:
+      - '6392:6379'
+    volumes:
+      - fsai-redis-data:/data
+
+volumes:
+  fsai-mysql-data:
+  fsai-redis-data:
