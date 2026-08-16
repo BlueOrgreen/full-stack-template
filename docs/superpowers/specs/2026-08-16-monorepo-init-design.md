@@ -23,7 +23,7 @@
 | 项目定位 | 通用全栈模板 | 不含业务代码 |
 | 结构 | `packages/*` 多服务（模仿参考项目） | 覆盖最初的 front/backend 两目录方案 |
 | 后端 ORM | **TypeORM**（非 Prisma） | PostgreSQL 16 |
-| 管理后台 | Vite + React 18 + antd 6 + zustand + react-query | 跟随参考项目 |
+| 管理后台 | **Rsbuild** + React 18 + antd 6 + zustand + react-query | 构建工具用 Rsbuild（与 docs 的 Rspress 同族） |
 | C 端 | Next.js 15 + React 19 + Tailwind + **shadcn/ui** | App Router |
 | 文档站 | **Rspress** | 组织方式参考参考项目 docs 体系 |
 | npm scope | `@fsai` | @fsai/shared-types 等 |
@@ -50,13 +50,12 @@ full-stack-ai/
 ├── docs/                       # 【文档站】Rspress（:10002）
 └── packages/
     ├── shared-types/       # 【基础设施】共享 DTO/枚举/常量
-    ├── shared-be-common/   # 【基础设施】NestJS 公共模块
     ├── service-app/        # 【后端】NestJS 10 + TypeORM        :8101
-    ├── fe-admin/           # 【管理后台】Vite + React 18 + antd  :10001
+    ├── fe-admin/           # 【管理后台】Rsbuild + React 18 + antd :10001
     └── fe-c/               # 【C 端】Next.js 15 + shadcn/ui      :3000
 ```
 
-**数据流**：fe-admin（vite proxy `/api`）与 fe-c（直连）→ `service-app :8101/api/*` → PostgreSQL。三端共同引用 `@fsai/shared-types`。
+**数据流**：fe-admin（Rsbuild proxy `/api`）与 fe-c（直连）→ `service-app :8101/api/*` → PostgreSQL。三端共同引用 `@fsai/shared-types`。
 
 ### 端口分配（避开参考项目占用的 5442-5444/6381-6383/8001-8004/9001-9003/10000）
 
@@ -77,36 +76,28 @@ full-stack-ai/
 - `tsc` 构建（d.ts + js），三端以 `workspace:*` 引用
 - 模板内容：`Result<T>`、`HealthResponse`、分页泛型 —— 恰好支撑各端演示页
 
-### 4.2 @fsai/shared-be-common（基础设施-后端公共）
-
-NestJS library（无 main.ts），供 service-app 引用：
-
-- `TypeOrmConfigFactory`：从环境变量构造 TypeORM 连接配置（PostgreSQL）
-- 全局 `HttpExceptionFilter`：把 Nest 异常映射为 `Result<T>`（code/message/data）
-- `TransformInterceptor`：成功响应统一包装为 `Result<T>`
-- ValidationPipe / Swagger 基础配置辅助函数
-
-### 4.3 @fsai/service-app（后端）
+### 4.2 @fsai/service-app（后端）
 
 - NestJS 10 + `@nestjs/config`（env-cmd 加载 `env/.env-backend.js`，DEV/TEST/PROD）
 - TypeORM：`synchronize: false`，migrations 放 `src/migrations/`，提供 `migration:generate` / `migration:run` / `migration:revert` 脚本
 - `@nestjs/swagger`：`/api/docs`
 - `@nestjs/terminus`：`/api/health`（含 `TypeOrmHealthIndicator` ping DB）
 - 全局前缀 `/api`；模块仅 AppModule + Health，不含业务模块
+- 公共能力直接放包内 `src/common/`：TypeORM 配置工厂、全局 `HttpExceptionFilter`（异常映射为 `Result<T>`）、`TransformInterceptor`（成功响应包装 `Result<T>`）、ValidationPipe/Swagger 基础配置
 
-### 4.4 @fsai/fe-admin（管理后台）
+### 4.3 @fsai/fe-admin（管理后台）
 
-- Vite + React 18 + TS + antd 6 + zustand + react-query + axios + react-router
-- vite proxy：`/api → http://localhost:8101`
+- Rsbuild + React 18 + TS + antd 6 + zustand + react-query + axios + react-router
+- rsbuild.config.ts：`server.proxy` 将 `/api → http://localhost:8101`；**`server.port: 10001`**（覆盖 Rsbuild 默认端口 3000，避免与 fe-c 冲突）
 - antd Layout 骨架（侧边栏 + 顶栏）两个路由：`/` 工作台首页、`/system/health` 系统健康页（react-query 调 `/api/health`，展示 API 与 DB 状态）—— 验证全链路
 
-### 4.5 @fsai/fe-c（C 端）
+### 4.4 @fsai/fe-c（C 端）
 
 - Next.js 15 App Router + React 19 + Tailwind CSS + shadcn/ui（初始化 components.json + button/card 等基础组件）
 - 首页为服务端组件，服务端直调 `service-app /api/health` 渲染状态卡片 —— 验证 SSR 链路
 - 环境变量：`API_URL`（服务端）、`NEXT_PUBLIC_API_URL`（客户端）
 
-### 4.6 @fsai/docs（文档站）
+### 4.5 @fsai/docs（文档站）
 
 - Rspress（根级 `docs/` workspace 包，参考项目做法；`rspress@^2` 当前稳定版），`docDir: doc`
 - 站点语言中文，含搜索（Rspress 内置）
@@ -141,7 +132,7 @@ docs/
 - **基础设施**（本地开发）：`env/docker-compose.infra.yml` — postgres:16-alpine（:5452，带 healthcheck）、redis:7-alpine（:6392）、命名卷持久化
 - **应用镜像**：
   - service-app：多阶段构建（build → node:22-alpine 运行 dist）
-  - fe-admin：vite build → nginx:alpine 托管静态文件，`/api` 反代 service-app
+  - fe-admin：rsbuild build → nginx:alpine 托管静态文件，`/api` 反代 service-app
   - fe-c：`output: 'standalone'` → node:22-alpine
   - docs：rspress build → nginx:alpine
 - **一键部署**：`docker-compose.prod.yml` 起 postgres、redis、service-app、fe-admin、fe-c、docs（depends_on + healthcheck 保证启动顺序）
@@ -153,14 +144,12 @@ docs/
 1. `git init`（husky 依赖 git）
 2. 搭建完整 monorepo 结构并 `pnpm install` 通过
 3. `trellis init --claude --cursor --codex -y --monorepo -u yunfan`
-4. 编辑 `.trellis/config.yaml` 注册 6 个包：
+4. 编辑 `.trellis/config.yaml` 注册 5 个包：
 
 ```yaml
 packages:
   shared-types:
     path: packages/shared-types
-  shared-be-common:
-    path: packages/shared-be-common
   service-app:
     path: packages/service-app
   fe-admin:
@@ -190,12 +179,13 @@ packages:
 4. fe-c 首页 SSR 渲染出健康状态卡片
 5. `pnpm dev:docs` 打开 Rspress 文档站（:10002）
 6. `swagger /api/docs` 可访问
-7. `.trellis/` 存在且 config.yaml 注册 6 包；`.claude/ .cursor/ .codex/` 命令就位；CLAUDE.md 软链生效
+7. `.trellis/` 存在且 config.yaml 注册 5 包；`.claude/ .cursor/ .codex/` 命令就位；CLAUDE.md 软链生效
 8. `docker compose -f docker-compose.prod.yml up --build` 全栈可起
 
 ## 10. 明确不做（YAGNI）
 
 - 业务模块 / 鉴权（模板不含）
+- 后端公共包 shared-be-common（单后端服务时不拆分，出现第二个后端服务时再从 service-app 提取）
 - CI 流水线（后续按 GitLab CI 需求加）
 - fe-c 与 fe-admin 的共享 UI 包（两端 UI 体系不同，仅共享类型）
 - PM2（mprocs 足够，参考项目也是 PM2 可选、mprocs 兼容）
