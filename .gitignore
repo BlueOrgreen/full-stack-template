@@ -10,3 +10,8 @@ coverage/
 .env.*.local
 packages/*/dist
 docs/doc-dist/
+.claude/skills/.registry.json
+settings.local.json
+
+# codegraph 索引（本地进程文件）
+.codegraph/
