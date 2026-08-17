@@ -524,12 +524,12 @@ git commit -m "chore: 本地基础设施（mysql:5452 + redis:6392）与多环�
   "private": true,
   "scripts": {
     "build": "nest build",
-    "start:dev": "env-cmd -r ../../env/.env-backend.js -e DEV nest start --watch",
-    "start:test": "env-cmd -r ../../env/.env-backend.js -e TEST nest start --watch",
+    "start:dev": "env-cmd -e DEV -f ../../env/.env-backend.js nest start --watch",
+    "start:test": "env-cmd -e TEST -f ../../env/.env-backend.js nest start --watch",
     "start:prod": "node dist/main.js",
-    "migration:run": "env-cmd -r ../../env/.env-backend.js -e DEV typeorm migration:run -d src/data-source.ts",
-    "migration:revert": "env-cmd -r ../../env/.env-backend.js -e DEV typeorm migration:revert -d src/data-source.ts",
-    "seed:admin": "env-cmd -r ../../env/.env-backend.js -e DEV tsx src/scripts/seed-admin.ts",
+    "migration:run": "env-cmd -e DEV -f ../../env/.env-backend.js typeorm-ts-node-commonjs migration:run -d src/data-source.ts",
+    "migration:revert": "env-cmd -e DEV -f ../../env/.env-backend.js typeorm-ts-node-commonjs migration:revert -d src/data-source.ts",
+    "seed:admin": "env-cmd -e DEV -f ../../env/.env-backend.js ts-node src/scripts/seed-admin.ts",
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "lint": "ultracite check",
@@ -2378,16 +2378,17 @@ git commit -m "feat(fe-c): Next15+Tailwind4+shadcn 风格组件，SSR 健康状�
 ### Task 9: docs（Rspress 文档站）
 
 **Files:**
-- 保留（已提前创建）：`docs/package.json`、`docs/rspress.config.ts`、`docs/tsconfig.json`、`docs/index.md`、`docs/.gitignore`（root 为 `docs/` 本身，`superpowers/` 过程文档一并纳入站点）
+- 保留（已提前创建）：`docs/package.json`、`docs/.rspress-config/rspress.config.ts`、`docs/tsconfig.json`、`docs/index.md`、`docs/.gitignore`（root 为 `docs/` 本身，`superpowers/` 过程文档一并纳入站点；配置放 `.rspress-config/` 子目录——Rspress 1.47 中配置与站点根同目录会给配置文件生成幽灵空页，实测规避）
 - 保留（已提前创建）：`docs/architecture/nestjs-vs-express.md`（技术选型：NestJS vs Express）
 - Create: `docs/guide/quick-start.md`、`docs/guide/structure.md`、`docs/guide/conventions.md`
-- Create: `docs/architecture/overview.md`、`docs/architecture/ports.md`
+- Create: `docs/architecture/overview.md`
+- 保留（已提前创建）：`docs/architecture/ports.md`（端口与访问地址，含 Swagger 入口）
 - Create: `docs/implementation/index.md`
 
 **Interfaces:**
 - Produces: `pnpm dev:docs` → `http://localhost:10002`；`pnpm --filter @fsai/docs build` → `doc-dist/`
 
-- [ ] **Step 1: 写 `docs/package.json`**
+- [ ] **Step 1: `docs/package.json`（已提前创建；端口经 dev 脚本 `--port 10002` 传入——1.47 无 `server` 配置键，typecheck 会报错）**
 
 ```json
 {
@@ -2395,9 +2396,9 @@ git commit -m "feat(fe-c): Next15+Tailwind4+shadcn 风格组件，SSR 健康状�
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "rspress dev",
-    "build": "rspress build",
-    "preview": "rspress preview",
+    "dev": "rspress dev --config .rspress-config/rspress.config.ts --port 10002",
+    "build": "rspress build --config .rspress-config/rspress.config.ts",
+    "preview": "rspress preview --config .rspress-config/rspress.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "ultracite check",
     "format": "ultracite fix"
@@ -2411,17 +2412,17 @@ git commit -m "feat(fe-c): Next15+Tailwind4+shadcn 风格组件，SSR 健康状�
 }
 ```
 
-- [ ] **Step 2: 写 `docs/rspress.config.ts`（端口 10002）**
+- [ ] **Step 2: `docs/.rspress-config/rspress.config.ts`（已提前创建；`root: '.'` 站点根即 docs/ 本身，`outDir: 'doc-dist'`）**
 
 ```ts
 import { defineConfig } from 'rspress/config'
 
 export default defineConfig({
   root: '.',
+  outDir: 'doc-dist',
   lang: 'zh',
   title: 'full-stack-ai',
-  description: '全栈模板文档',
-  server: { port: 10002 },
+  description: '全栈模板 monorepo 文档站',
   themeConfig: {
     nav: [
       { text: '指南', link: '/guide/quick-start' },
@@ -2446,7 +2447,7 @@ export default defineConfig({
           text: '架构',
           items: [
             { text: '整体架构', link: '/architecture/overview' },
-            { text: '端口分配', link: '/architecture/ports' },
+            { text: '端口与访问地址', link: '/architecture/ports' },
             { text: '技术选型：NestJS vs Express', link: '/architecture/nestjs-vs-express' },
           ],
         },
@@ -2473,7 +2474,7 @@ export default defineConfig({
 })
 ```
 
-- [ ] **Step 3: 写 `docs/tsconfig.json`**
+- [ ] **Step 3: `docs/tsconfig.json`（已提前创建；`declaration: false` 覆盖 base——避免 TS2742，pnpm 严格布局下 `declaration: true` 无法命名 `@rspress/shared` 推断类型）**
 
 ```json
 {
@@ -2481,9 +2482,10 @@ export default defineConfig({
   "compilerOptions": {
     "module": "esnext",
     "moduleResolution": "bundler",
-    "noEmit": true
+    "noEmit": true,
+    "declaration": false
   },
-  "include": ["rspress.config.ts", "doc/**/*.tsx"]
+  "include": [".rspress-config/rspress.config.ts", "**/*.tsx"]
 }
 ```
 
@@ -2516,7 +2518,7 @@ pnpm dev         # mprocs 一键起 service-app / fe-admin / fe-c
 
 `docs/architecture/overview.md`：描述数据流 fe-admin(proxy)/fe-c(直连) → service-app:8101/api → MySQL，及鉴权链路（JWT → @Public/@Roles）。
 
-`docs/architecture/ports.md`：端口表（同 Global Constraints 六项）。
+`docs/architecture/ports.md`：已提前创建（2026-08-16，端口总览 + service-app 访问入口/Swagger + 前端规划端口 + docker 基础设施，信息取自实际代码），直接保留。
 
 `docs/architecture/nestjs-vs-express.md`：已提前创建（2026-08-16 选型评审，含逐项对比、评分、项目适配映射、风险对策），直接保留，验证侧边栏「技术选型：NestJS vs Express」可达。
 
@@ -2528,9 +2530,9 @@ Run: `pnpm install && pnpm --filter @fsai/docs dev`（后台）
 Expected: `http://localhost:10002` 打开显示首页；导航「指南/架构/实现记录」可切换；内置搜索可用
 
 Run: `pnpm --filter @fsai/docs build && ls doc-dist`
-Expected: 构建成功，`doc-dist/index.html` 存在
+Expected: 构建成功，`doc-dist/index.html` 存在（另应有 architecture/nestjs-vs-express、superpowers/plans、superpowers/specs 页面，无 `rspress.config.html` 幽灵页）
 
-验证后停掉进程。
+验证后停掉进程。注意：10002 若被参考项目 lowcode-platform 的 runtime（"LowCode Runtime"）占用，rspress 会静默落到 10003——验证前先 `lsof -nP -iTCP:10002` 确认空闲。
 
 - [ ] **Step 6: Commit**
 
@@ -2862,70 +2864,50 @@ git commit -m "feat(docker): 生产部署——四应用镜像 + compose 一键�
 
 ---
 
-### Task 12: Trellis 接入
+### Task 12: Trellis + codegraph 接入
 
 **Files:**
-- Create（由 trellis CLI 生成）: `.trellis/`、`.claude/`、`.cursor/`、`.codex/`、`AGENTS.md`
-- Modify: `.trellis/config.yaml`（注册 5 包）、`AGENTS.md`（追加中文沟通原则与项目简介）
-- Create: `CLAUDE.md -> AGENTS.md`（软链）
+- Create（由 trellis CLI 生成）: `.trellis/`、`.claude/`、`.cursor/`、`.codex/`、`.agents/`、`AGENTS.md`
+- Modify: `.trellis/config.yaml`（注册已就位包）、`AGENTS.md`（追加项目简介与沟通原则）、`.claude/settings.json`（codegraph 工具放行）、`.gitignore`（`.codegraph/`）
+- Create: `CLAUDE.md -> AGENTS.md`（软链）、`.mcp.json`（codegraph MCP）、`docs/implementation/index.md`（实现记录索引）
 
 **Interfaces:**
 - Consumes: 已就位的 workspace（Task 1-10）
-- Produces: `trellis` 三平台命令（`/trellis-*`）、config.yaml 5 包注册
+- Produces: `trellis` 三平台命令（`/trellis-*`）、config.yaml 包注册、codegraph MCP 工具、文档站「实现记录」栏目
 
 - [ ] **Step 1: 执行初始化**
 
 Run: `trellis init --claude --cursor --codex -y --monorepo -u yunfan`
-Expected: `.trellis/`、`.claude/`、`.cursor/`、`.codex/`、`AGENTS.md` 生成；命令行无报错（CLI 全局版本 0.5.7）
+Expected: `.trellis/`、`.claude/`、`.cursor/`、`.codex/`、`.agents/`、`AGENTS.md` 生成；命令行无报错（CLI 全局版本 0.5.7）
 
-- [ ] **Step 2: 注册 workspace 包到 `.trellis/config.yaml`**
+- [ ] **Step 2: 修正 `.trellis/config.yaml` 包注册**
 
-在 `packages:` 键下（若 init 未自动探测到，则手工写入）确认/替换为：
+init 自动探测会把 `default_package` 设为 fe-admin，且 fe-c 尚未落地；改为（fe-c 注释占位，Task 11 落地后启用）：
 
 ```yaml
 packages:
-  shared-types:
-    path: packages/shared-types
-  service-app:
-    path: packages/service-app
   fe-admin:
     path: packages/fe-admin
-  fe-c:
-    path: packages/fe-c
+  # fe-c（规划中，monorepo 计划 Task 11 落地后取消注释启用）
+  # fe-c:
+  #   path: packages/fe-c
+  service-app:
+    path: packages/service-app
+  shared-types:
+    path: packages/shared-types
   docs:
     path: docs
-    type: docs
-```
-
-同时设置：
-
-```yaml
 default_package: service-app
 ```
 
 - [ ] **Step 3: 完善 `AGENTS.md`（保留 TRELLIS 托管块，块外追加）**
 
-在文件末尾追加：
+追加「项目简介」（5 包职责与端口，链接 `docs/architecture/ports.md`）与「沟通原则」：
 
-```markdown
-## 沟通原则
-
-使用中文回答。
-
-## 项目简介
-
-full-stack-ai 全栈模板 monorepo：
-
-- `packages/shared-types` — 三端共享契约类型（改接口先改这里）
-- `packages/service-app` — NestJS 10 + TypeORM(MySQL)，JWT 鉴权，:8101
-- `packages/fe-admin` — Rsbuild + React 18 + antd 6 管理后台，:10001
-- `packages/fe-c` — Next.js 15 + shadcn/ui C 端，:3000
-- `docs` — Rspress 文档站，:10002
-
-常用命令：`pnpm dev`（mprocs 一键起）、`pnpm docker:up`（mysql:5452/redis:6392）、
-`pnpm lint / typecheck / test`、`pnpm --filter @fsai/service-app migration:run | seed:admin`。
-种子账号（dev）：admin@fsai.dev / admin123456。
-```
+- 沟通语言中文；技术名词、代码标识符、包名保留英文
+- Trellis 任务文档**全周期**沉淀 `docs/implementation/<YYYY-MM-DD>-<task-slug>/`：`trellis start` 产出需求 PRD / 技术方案随建档落盘，`/trellis-finish-work` 前补齐 plan.md / api-interface.md 并登记 index.md
+- 新增接口先在 `@fsai/shared-types` 定义契约，再动各端实现
+- commit 前本地过 `pnpm lint && pnpm typecheck`
 
 - [ ] **Step 4: CLAUDE.md 软链**
 
@@ -2935,19 +2917,40 @@ ln -s AGENTS.md CLAUDE.md
 ls -l CLAUDE.md   # 期望: CLAUDE.md -> AGENTS.md
 ```
 
-- [ ] **Step 5: 验证**
+- [ ] **Step 5: codegraph 接入**
+
+```bash
+codegraph init        # 建索引 .codegraph/（SQLite，本地文件）
+codegraph status      # 期望：文件/节点/边计数 > 0
+```
+
+根目录 `.mcp.json`：
+
+```json
+{ "mcpServers": { "codegraph": { "type": "stdio", "command": "codegraph", "args": ["serve", "--mcp"] } } }
+```
+
+`.claude/settings.json` 的 permissions.allow 合并 7 项 `mcp__codegraph__codegraph_*`（search/context/callers/callees/impact/node/status）；`.gitignore` 追加 `.codegraph/`。
+
+- [ ] **Step 6: docs/implementation 实现记录目录**
+
+Create `docs/implementation/index.md`（双阶段约定 + 索引表）；rspress.config.ts 挂 nav「实现记录」与 `/implementation/` 侧栏；`pnpm --filter @fsai/docs build` 验证 `doc-dist/implementation/index.html` 产出。
+
+注意：站点根为 `.`，路由扫描默认含 js/ts——config 需 `route.exclude: ['doc-dist/**']`，否则残留构建产物会被当路由导致脏重建失败。
+
+- [ ] **Step 7: 验证**
 
 Run: `ls .claude/commands | head` / `ls .cursor` / `ls .codex`
 Expected: 三平台目录均有 trellis 生成物（commands/skills/rules 等）
 
-Run: `cat .trellis/config.yaml | grep -A2 'service-app'`
-Expected: 能看到 5 个包注册项
+Run: `codegraph query "UsersService"`
+Expected: 返回符号与位置信息
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add -A
-git commit -m "chore(trellis): 接入 Trellis 工作流（Claude Code/Cursor/Codex，注册 5 包）"
+git commit -m "chore(trellis): 接入 Trellis 工作流与 codegraph 索引（4 包注册 + docs/implementation 沉淀约定）"
 ```
 
 ---
@@ -2993,7 +2996,7 @@ Run: `docker compose --env-file env/.env.prod -f docker-compose.prod.yml up --bu
 
 - [ ] **Step 4: Trellis（DoD-8）**
 
-确认 `.trellis/config.yaml` 5 包、`CLAUDE.md` 软链、三平台命令目录存在（Task 12 已验，此处汇总勾选）
+确认 `.trellis/config.yaml` 4 包（fe-c 注释占位）、`CLAUDE.md` 软链、三平台命令目录、`.mcp.json` codegraph 与 `docs/implementation/index.md` 存在（Task 12 已验，此处汇总勾选）
 
 - [ ] **Step 5: 收尾提交**
 

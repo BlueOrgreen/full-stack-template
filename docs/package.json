@@ -1,0 +1,19 @@
+{
+  "name": "@fsai/docs",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "rspress dev --config .rspress-config/rspress.config.ts --port 10002",
+    "build": "rspress build --config .rspress-config/rspress.config.ts",
+    "preview": "rspress preview --config .rspress-config/rspress.config.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "ultracite check",
+    "format": "ultracite fix"
+  },
+  "dependencies": {
+    "rspress": "^1.47.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

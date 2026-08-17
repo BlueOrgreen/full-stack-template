@@ -128,7 +128,7 @@ docs/
 ├── index.md              # 首页
 ├── guide/                # 快速开始、目录结构、开发规范、环境变量
 ├── architecture/         # 整体架构、端口分配、技术选型
-├── implementation/       # 任务实现文档（对接 Trellis 任务文档沉淀）
+├── implementation/       # Trellis 任务文档沉淀（start 需求/方案 + 收尾计划/契约）
 └── superpowers/          # 过程文档（specs 设计 / plans 计划），一并纳入站点
 ```
 
@@ -155,32 +155,35 @@ docs/
   - docs：rspress build → nginx:alpine
 - **一键部署**：`docker-compose.prod.yml` 起 mysql、redis、service-app、fe-admin、fe-c、docs（depends_on + healthcheck 保证启动顺序）
 
-## 7. Trellis 接入流程
+## 7. Trellis + codegraph 接入流程
 
 顺序关键：**先建好 workspace 结构，再 trellis init**（init 自动探测 monorepo）。
 
 1. `git init`（husky 依赖 git）
 2. 搭建完整 monorepo 结构并 `pnpm install` 通过
 3. `trellis init --claude --cursor --codex -y --monorepo -u yunfan`
-4. 编辑 `.trellis/config.yaml` 注册 5 个包：
+4. 编辑 `.trellis/config.yaml`：注册已就位的 4 个包并设默认包（fe-c 规划中，注释占位、Task 11 落地后启用）：
 
 ```yaml
 packages:
-  shared-types:
-    path: packages/shared-types
-  service-app:
-    path: packages/service-app
   fe-admin:
     path: packages/fe-admin
-  fe-c:
-    path: packages/fe-c
+  # fe-c（规划中，monorepo 计划 Task 11 落地后取消注释启用）
+  # fe-c:
+  #   path: packages/fe-c
+  service-app:
+    path: packages/service-app
+  shared-types:
+    path: packages/shared-types
   docs:
     path: docs
-    type: docs
+default_package: service-app
 ```
 
-5. AGENTS.md：保留 TRELLIS 托管块，块外追加「沟通原则（中文）」与项目简介；`ln -s AGENTS.md CLAUDE.md`
-6. 全部完成后 git commit（trellis init 产生的 `.trellis/.gitignore` 自行管理运行时文件）
+5. AGENTS.md：保留 TRELLIS 托管块，块外追加「项目简介（5 包职责与端口）」与「沟通原则」（中文沟通、任务文档全周期沉淀、接口先改 `@fsai/shared-types`、commit 前过 lint/typecheck）；`ln -s AGENTS.md CLAUDE.md`
+6. **Trellis 任务文档全周期沉淀到 `docs/implementation/<YYYY-MM-DD>-<task-slug>/`**：`trellis start` 建任务产出的需求 PRD / 技术方案随建档落盘；`/trellis-finish-work` 前补齐 `plan.md`（接口任务另加 `api-interface.md`），并在 `docs/implementation/index.md` 索引表登记——文档站「实现记录」栏目可查
+7. codegraph 代码索引：`codegraph init` 建 `.codegraph/` SQLite 索引（gitignore）；根 `.mcp.json` 注册 `codegraph serve --mcp`（stdio）；`.claude/settings.json` 放行 7 个 `mcp__codegraph__*` 工具（search/context/callers/callees/impact/node/status）
+8. 全部完成后 git commit（trellis init 产生的 `.trellis/.gitignore` 自行管理运行时文件）
 
 版本说明：全局 CLI 0.5.7，参考项目 0.5.9；初始化后可用 `trellis update` 升级。
 
@@ -199,7 +202,7 @@ packages:
 5. `pnpm dev:docs` 打开 Rspress 文档站（:10002）
 6. 鉴权链路：未带 token 访问受保护接口返回 401；`admin@fsai.dev` 种子账号在 fe-admin `/login` 登录成功后，携带 token 访问受保护接口 200；`/api/health` 无需 token 可访问；登录接口连续错误调用触发 429 限流
 7. `swagger /api/docs` 可访问
-8. `.trellis/` 存在且 config.yaml 注册 5 包；`.claude/ .cursor/ .codex/` 命令就位；CLAUDE.md 软链生效
+8. `.trellis/` 存在且 config.yaml 注册 4 包（fe-c 注释占位）；`.claude/ .cursor/ .codex/` 命令就位；CLAUDE.md 软链生效；`.mcp.json` 含 codegraph 且 `codegraph status` 正常
 9. `docker compose -f docker-compose.prod.yml up --build` 全栈可起
 
 ## 10. 明确不做（YAGNI）
