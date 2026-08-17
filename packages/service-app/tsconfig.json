@@ -6,7 +6,8 @@
     "outDir": "./dist",
     "baseUrl": "./",
     "emitDecoratorMetadata": true,
-    "experimentalDecorators": true
+    "experimentalDecorators": true,
+    "strictPropertyInitialization": false
   },
   "include": ["src"]
 }

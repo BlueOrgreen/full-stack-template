@@ -5,6 +5,7 @@ import { HttpExceptionFilter } from './common/http-exception.filter'
 import { TransformInterceptor } from './common/transform.interceptor'
 import { TypeOrmConfigFactory } from './common/typeorm.config-factory'
 import { HealthModule } from './health/health.module'
+import { UsersModule } from './users/users.module'
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { HealthModule } from './health/health.module'
       useFactory: (config: ConfigService) => new TypeOrmConfigFactory().create(config),
     }),
     HealthModule,
+    UsersModule,
   ],
   providers: [
     { provide: 'APP_FILTER', useClass: HttpExceptionFilter },
