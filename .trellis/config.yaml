@@ -73,9 +73,9 @@ max_journal_lines: 2000
 packages:
   fe-admin:
     path: packages/fe-admin
-  # fe-c（规划中，monorepo 计划 Task 11 落地后取消注释启用）
-  # fe-c:
-  #   path: packages/fe-c
+  # fe-c 已落地（2026-08-17），mprocs 进程同步启用（Next.js :3000）
+  fe-c:
+    path: packages/fe-c
   service-app:
     path: packages/service-app
   shared-types:

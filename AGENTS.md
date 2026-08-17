@@ -62,7 +62,7 @@ full-stack-ai —— 通用全栈模板 monorepo（pnpm workspace），不含业
 
 - `packages/service-app`：后端单体，NestJS 10 + TypeORM + MySQL 8（:8101，Swagger `/api/docs`）
 - `packages/fe-admin`：管理后台，Rsbuild + React 18 + antd（:10001）
-- `packages/fe-c`：C 端，Next.js 15 + shadcn/ui（:3000，规划中）
+- `packages/fe-c`：C 端，Next.js 15 + shadcn/ui（:3000）
 - `packages/shared-types`：三端共享契约（`Result<T>`、DTO、枚举）
 - `docs/`：Rspress 文档站（:10002），架构与过程文档均可在站内查阅
 

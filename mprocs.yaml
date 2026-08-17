@@ -1,0 +1,48 @@
+# ── 全局配置 ─────────────────────────────────────────
+# pnpm dev（predev 先构建 shared-types）→ 一键拉起本地开发进程
+# 端口总览见 docs/architecture/ports.md
+proc_log:
+  dir: .mprocs-logs
+  mode: truncate
+
+scrollback: 5000
+
+procs:
+  # ── 基础资源（docker compose 前台托管，mprocs 退出时自动 stop）──
+  mysql:
+    shell:
+      $select: os
+      windows: "powershell -NoProfile -Command \"try { docker compose -f env/docker-compose.infra.yml up mysql } finally { docker compose -f env/docker-compose.infra.yml stop mysql }\""
+      $else: "sh -c 'trap \"docker compose -f env/docker-compose.infra.yml stop mysql\" EXIT; docker compose -f env/docker-compose.infra.yml up mysql'"
+    autostart: true
+
+  redis:
+    shell:
+      $select: os
+      windows: "powershell -NoProfile -Command \"try { docker compose -f env/docker-compose.infra.yml up redis } finally { docker compose -f env/docker-compose.infra.yml stop redis }\""
+      $else: "sh -c 'trap \"docker compose -f env/docker-compose.infra.yml stop redis\" EXIT; docker compose -f env/docker-compose.infra.yml up redis'"
+    autostart: true
+
+  # ── 后端单体（NestJS :8101，Swagger /api/docs）────────
+  # 若先于 mysql 健康启动导致连接失败退出，等 mysql 就绪后按 r 重启
+  service-app:
+    shell: pnpm --filter @fsai/service-app start:dev
+    stop: SIGINT
+    autostart: true
+    log:
+      mode: truncate
+
+  # ── 前端服务 ─────────────────────────────────────────
+  fe-admin:
+    shell: pnpm --filter @fsai/fe-admin dev
+    autostart: true
+
+  # C 端（Next.js :3000）
+  fe-c:
+    shell: pnpm --filter @fsai/fe-c dev
+    autostart: true
+
+  # ── 文档站（按需启动，:10002）────────────────────────
+  docs:
+    shell: pnpm --filter @fsai/docs dev
+    autostart: false

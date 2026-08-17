@@ -1,3 +1,12 @@
 packages:
   - "packages/*"
   - "docs"
+
+# next 的 d.ts 直接 `import 'react'`，但其 peer 里没有 @types/react；
+# pnpm 隐藏 hoist（.pnpm/node_modules）里是 fe-admin/docs 带进来的 @types/react@18，
+# 会被 next 的类型解析误命中，导致 fe-c（React 19）程序内出现两个 @types/react 实例
+# （TS2742 / 全局 JSX 命名空间冲突）。显式给 next 补 @types/react@19，钉住单一实例。
+packageExtensions:
+  "next@*":
+    dependencies:
+      "@types/react": "^19.1.0"
